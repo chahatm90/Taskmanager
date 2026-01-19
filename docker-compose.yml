@@ -1,0 +1,140 @@
+version: '3.8'
+
+# Define all services (containers) for our application
+services:
+  
+  # Frontend Service (React Application)
+  frontend:
+    # Build frontend from Dockerfile in ./frontend directory
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    
+    # Container name
+    container_name: task-frontend
+    
+    # Port mapping: host_port:container_port
+    # Access frontend at http://localhost:3000
+    ports:
+      - "3000:3000"
+    
+    # Environment variables for frontend
+    environment:
+      - REACT_APP_API_URL=http://localhost:5000
+    
+    # Depends on backend service
+    # Frontend will start after backend is ready
+    depends_on:
+      - backend
+    
+    # Connect to custom network
+    networks:
+      - app-network
+    
+    # Restart policy
+    restart: unless-stopped
+    
+    # Volume for hot-reloading during development
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/public:/app/public
+
+  # Backend Service (Node.js/Express API)
+  backend:
+    # Build backend from Dockerfile in ./backend directory
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    
+    # Container name
+    container_name: task-backend
+    
+    # Port mapping
+    # Access backend API at http://localhost:5000
+    ports:
+      - "5000:5000"
+    
+    # Environment variables for backend
+    environment:
+      - DB_HOST=db           # Hostname = service name of database
+      - DB_USER=root         # MySQL user
+      - DB_PASSWORD=rootpassword  # MySQL password
+      - DB_NAME=taskdb       # Database name
+      - DB_PORT=3306         # MySQL default port
+      - PORT=5000            # Backend server port
+    
+    # Depends on database service
+    # Backend will start after database is ready
+    depends_on:
+      db:
+        condition: service_healthy
+    
+    # Connect to custom network
+    networks:
+      - app-network
+    
+    # Restart policy
+    restart: unless-stopped
+    
+    # Volume for hot-reloading during development
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+
+  # Database Service (MySQL)
+  db:
+    # Use official MySQL image from Docker Hub
+    image: mysql:8.0
+    
+    # Container name
+    container_name: task-database
+    
+    # Port mapping (optional - only if you want to access from host)
+    # Can connect using MySQL client at localhost:3306
+    ports:
+      - "3306:3306"
+    
+    # Environment variables for MySQL
+    environment:
+      - MYSQL_ROOT_PASSWORD=rootpassword  # Root user password
+      - MYSQL_DATABASE=taskdb             # Create this database on startup
+      - MYSQL_USER=appuser                # Create this user
+      - MYSQL_PASSWORD=apppassword        # Password for appuser
+    
+    # Persistent data storage
+    # Data will survive container restarts
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql  # Initialize database
+    
+    # Connect to custom network
+    networks:
+      - app-network
+    
+    # Restart policy
+    restart: unless-stopped
+    
+    # Health check to ensure MySQL is ready
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+# Define volumes for persistent data
+volumes:
+  mysql-data:
+    driver: local  # Store on local filesystem
+
+# Define custom network for service communication
+networks:
+  app-network:
+    driver: bridge  # Bridge network allows containers to communicate
+
+# Notes:
+# - All services are on the same network and can communicate using service names
+# - Frontend talks to backend using 'backend' hostname
+# - Backend talks to database using 'db' hostname
+# - Volumes ensure data persists even if containers are deleted
+# - Health check ensures backend waits for database to be fully ready
